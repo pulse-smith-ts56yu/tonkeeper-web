@@ -1,5 +1,6 @@
 import { CryptoCurrency } from '@tonkeeper/core/dist/entries/crypto';
-import { Action, NftItemRepr } from '@tonkeeper/core/dist/tonApiV1';
+import { NftItemRepr } from '@tonkeeper/core/dist/tonApiV1';
+import { Action } from '@tonkeeper/core/dist/tonApiV2';
 import { formatAddress, toShortValue } from '@tonkeeper/core/dist/utils/common';
 import React, { FC } from 'react';
 import { ListItemPayload } from '../../components/List';
@@ -144,9 +145,7 @@ export const AuctionBidAction: FC<{
                 <SecondLine>
                     <SecondaryText>
                         {auctionBid.auctionType ??
-                            toShortValue(
-                                formatAddress(auctionBid.beneficiary.address, wallet.network)
-                            )}
+                            toShortValue(formatAddress(auctionBid.bidder.address, wallet.network))}
                     </SecondaryText>
                     <SecondaryText>{date}</SecondaryText>
                 </SecondLine>
