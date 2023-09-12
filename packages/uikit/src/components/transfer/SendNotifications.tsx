@@ -1,16 +1,16 @@
+import { TransferInitParams } from '@tonkeeper/core/dist/AppSdk';
 import { BLOCKCHAIN_NAME } from '@tonkeeper/core/dist/entries/crypto';
 import { AssetAmount } from '@tonkeeper/core/dist/entries/crypto/asset/asset-amount';
 import { toTronAsset } from '@tonkeeper/core/dist/entries/crypto/asset/constants';
 import { jettonToTonAsset } from '@tonkeeper/core/dist/entries/crypto/asset/ton-asset';
-import { RecipientData, TonRecipientData } from '@tonkeeper/core/dist/entries/send';
+import { RecipientData } from '@tonkeeper/core/dist/entries/send';
 import {
     TonTransferParams,
     parseTonTransfer
 } from '@tonkeeper/core/dist/service/deeplinkingService';
-import { AccountRepr, JettonsBalances } from '@tonkeeper/core/dist/tonApiV1';
 import { shiftedDecimals } from '@tonkeeper/core/dist/utils/balance';
 import BigNumber from 'bignumber.js';
-import React, { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { CSSTransition, TransitionGroup } from 'react-transition-group';
 import { useAppContext } from '../../hooks/appContext';
 import { useAppSdk } from '../../hooks/appSdk';
@@ -20,12 +20,17 @@ import { useUserJettonList } from '../../state/jetton';
 import { useTronBalances } from '../../state/tron/tron';
 import { useWalletJettonList } from '../../state/wallet';
 import { Notification } from '../Notification';
-import { Action } from '../home/Actions';
-import { SendIcon } from '../home/HomeIcons';
 import { ConfirmTransferView } from './ConfirmTransferView';
 import { RecipientView, useGetToAccount } from './RecipientView';
 import { AmountView, AmountViewState } from './amount-view/AmountView';
-import { Wrapper, childFactoryCreator, duration } from './common';
+import {
+    InitTransferData,
+    Wrapper,
+    childFactoryCreator,
+    duration,
+    getInitData,
+    getJetton
+} from './common';
 
 const SendContent: FC<{
     onClose: () => void;
@@ -238,75 +243,34 @@ const SendContent: FC<{
     );
 };
 
-export interface InitTransferData {
-    initRecipient?: TonRecipientData;
-    initAmountState?: Partial<AmountViewState>;
-}
-
-const getInitData = (
-    tonTransfer: TonTransferParams,
-    toAccount: AccountRepr,
-    jettons: JettonsBalances | undefined
-): InitTransferData => {
-    const initRecipient: TonRecipientData = {
-        address: {
-            blockchain: BLOCKCHAIN_NAME.TON,
-            address: tonTransfer.address
-        },
-        toAccount,
-        comment: tonTransfer.text ?? '',
-        done: toAccount.memoRequired ? tonTransfer.text !== '' && tonTransfer.text !== null : true
-    };
-
-    const { initAmountState } = getJetton(tonTransfer.jetton, jettons);
-
-    return {
-        initRecipient,
-        initAmountState
-    };
-};
-
-const getJetton = (
-    asset: string | undefined,
-    jettons: JettonsBalances | undefined
-): InitTransferData => {
-    try {
-        if (asset) {
-            const token = jettonToTonAsset(asset, jettons || { balances: [] });
-
-            return {
-                initAmountState: { asset: token }
-            };
-        }
-    } catch {
-        return {};
-    }
-    return {};
-};
-
-export const SendAction: FC<{ asset?: string; chain?: BLOCKCHAIN_NAME }> = ({ asset, chain }) => {
+const SendActionNotification = () => {
     const [open, setOpen] = useState(false);
+    const [chain, setChain] = useState<BLOCKCHAIN_NAME | undefined>(undefined);
     const [tonTransfer, setTonTransfer] = useState<InitTransferData | undefined>(undefined);
     const { data: jettons } = useWalletJettonList();
 
     const { mutateAsync: getAccountAsync, reset } = useGetToAccount();
-
     const sdk = useAppSdk();
 
     useEffect(() => {
         const handler = (options: {
             method: 'transfer';
             id?: number | undefined;
-            params: TonTransferParams;
+            params: TransferInitParams;
         }) => {
-            if (sdk.twaExpand) {
-                sdk.twaExpand();
-            }
             reset();
-            getAccountAsync({ address: options.params.address }).then(account => {
-                setTonTransfer(getInitData(options.params, account, jettons));
+
+            const { transfer, asset } = options.params;
+            setChain(options.params.chain);
+            if (transfer) {
+                getAccountAsync({ address: transfer.address }).then(account => {
+                    setTonTransfer(getInitData(transfer, account, jettons));
+                    setOpen(true);
+                });
+            } else {
+                setTonTransfer(getJetton(asset, jettons));
                 setOpen(true);
-            });
+            }
         };
 
         sdk.uiEvents.on('transfer', handler);
@@ -320,28 +284,23 @@ export const SendAction: FC<{ asset?: string; chain?: BLOCKCHAIN_NAME }> = ({ as
         setOpen(false);
     }, []);
 
-    const initData = useMemo(() => {
-        return tonTransfer ? tonTransfer : getJetton(asset, jettons);
-    }, [tonTransfer, asset, jettons]);
-
     const Content = useCallback(() => {
         if (!open) return undefined;
         return (
             <SendContent
                 onClose={onClose}
                 chain={chain}
-                initAmountState={initData.initAmountState}
-                initRecipient={initData.initRecipient}
+                initAmountState={tonTransfer?.initAmountState}
+                initRecipient={tonTransfer?.initRecipient}
             />
         );
-    }, [open, initData, chain]);
+    }, [open, tonTransfer, chain]);
 
     return (
-        <>
-            <Action icon={<SendIcon />} title={'wallet_send'} action={() => setOpen(true)} />
-            <Notification isOpen={open} handleClose={onClose} hideButton backShadow>
-                {Content}
-            </Notification>
-        </>
+        <Notification isOpen={open} handleClose={onClose} hideButton backShadow>
+            {Content}
+        </Notification>
     );
 };
+
+export default SendActionNotification;
