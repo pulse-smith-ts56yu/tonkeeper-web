@@ -1,8 +1,8 @@
+import { TransferInitParams } from '@tonkeeper/core/dist/AppSdk';
 import { BLOCKCHAIN_NAME } from '@tonkeeper/core/dist/entries/crypto';
 import { AssetAmount } from '@tonkeeper/core/dist/entries/crypto/asset/asset-amount';
 import { toTronAsset } from '@tonkeeper/core/dist/entries/crypto/asset/constants';
-import { TonAsset, jettonToTonAsset } from '@tonkeeper/core/dist/entries/crypto/asset/ton-asset';
-import { TronAsset } from '@tonkeeper/core/dist/entries/crypto/asset/tron-asset';
+import { jettonToTonAsset } from '@tonkeeper/core/dist/entries/crypto/asset/ton-asset';
 import { RecipientData } from '@tonkeeper/core/dist/entries/send';
 import {
     TonTransferParams,
@@ -10,7 +10,7 @@ import {
 } from '@tonkeeper/core/dist/service/deeplinkingService';
 import { shiftedDecimals } from '@tonkeeper/core/dist/utils/balance';
 import BigNumber from 'bignumber.js';
-import React, { FC, useCallback, useRef, useState } from 'react';
+import React, { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { CSSTransition, TransitionGroup } from 'react-transition-group';
 import { useAppContext } from '../../hooks/appContext';
 import { useAppSdk } from '../../hooks/appSdk';
@@ -20,18 +20,36 @@ import { useUserJettonList } from '../../state/jetton';
 import { useTronBalances } from '../../state/tron/tron';
 import { useWalletJettonList } from '../../state/wallet';
 import { Notification } from '../Notification';
-import { Action } from '../home/Actions';
-import { SendIcon } from '../home/HomeIcons';
 import { ConfirmTransferView } from './ConfirmTransferView';
+import {
+    ConfirmViewButtons,
+    ConfirmViewButtonsSlot,
+    ConfirmViewTitle,
+    ConfirmViewTitleSlot
+} from './ConfirmView';
 import { RecipientView, useGetToAccount } from './RecipientView';
-import { AmountView, AmountViewState } from './amount-view/AmountView';
-import { Wrapper, childFactoryCreator, duration } from './common';
+import { AmountView } from './amountView/AmountView';
+import { AmountState } from './amountView/amountState';
+import {
+    AmountHeaderBlock,
+    AmountMainButton,
+    ConfirmMainButton,
+    InitTransferData,
+    MainButton,
+    RecipientHeaderBlock,
+    Wrapper,
+    childFactoryCreator,
+    duration,
+    getInitData,
+    getJetton
+} from './common';
 
 const SendContent: FC<{
     onClose: () => void;
-    asset?: TonAsset | TronAsset;
     chain?: BLOCKCHAIN_NAME;
-}> = ({ onClose, asset, chain }) => {
+    initRecipient?: RecipientData;
+    initAmountState?: Partial<AmountState>;
+}> = ({ onClose, chain, initRecipient, initAmountState }) => {
     const sdk = useAppSdk();
     const { standalone, ios, extension } = useAppContext();
     const { t } = useTranslation();
@@ -44,10 +62,10 @@ const SendContent: FC<{
 
     const [view, setView] = useState<'recipient' | 'amount' | 'confirm'>('recipient');
     const [right, setRight] = useState(true);
-    const [recipient, _setRecipient] = useState<RecipientData | undefined>(undefined);
-    const [amountViewState, setAmountViewState] = useState<Partial<AmountViewState> | undefined>({
-        asset
-    });
+    const [recipient, _setRecipient] = useState<RecipientData | undefined>(initRecipient);
+    const [amountViewState, setAmountViewState] = useState<Partial<AmountState> | undefined>(
+        initAmountState
+    );
 
     const { data: tronBalances } = useTronBalances();
 
@@ -55,15 +73,15 @@ const SendContent: FC<{
 
     const setRecipient = (value: RecipientData) => {
         if (
-            amountViewState?.asset?.blockchain &&
-            amountViewState?.asset?.blockchain !== value.address.blockchain
+            amountViewState?.token?.blockchain &&
+            amountViewState?.token?.blockchain !== value.address.blockchain
         ) {
             setAmountViewState(undefined);
         }
 
         _setRecipient(value);
         if (tronBalances && value.address.blockchain === BLOCKCHAIN_NAME.TRON) {
-            setAmountViewState({ asset: toTronAsset(tronBalances.balances[0]) });
+            setAmountViewState({ token: toTronAsset(tronBalances.balances[0]) });
         }
     };
 
@@ -73,13 +91,13 @@ const SendContent: FC<{
         setView('amount');
     };
 
-    const onConfirmAmount = (data: AmountViewState) => {
+    const onConfirmAmount = (data: AmountState) => {
         setRight(true);
         setAmountViewState(data);
         setView('confirm');
     };
 
-    const backToRecipient = (data?: AmountViewState) => {
+    const backToRecipient = (data?: AmountState) => {
         setRight(false);
         setAmountViewState(data);
         setView('recipient');
@@ -138,15 +156,15 @@ const SendContent: FC<{
                 });
 
                 setAmountViewState({
-                    amount: assetAmount.relativeAmount,
-                    asset: actualAsset,
+                    coinValue: assetAmount.relativeAmount,
+                    token: actualAsset,
                     inFiat: false,
                     isMax: false
                 });
             } else {
                 setAmountViewState({
-                    amount: a ? shiftedDecimals(a) : new BigNumber('0'),
-                    asset,
+                    coinValue: a ? shiftedDecimals(a) : new BigNumber('0'),
+                    token: initAmountState?.token,
                     inFiat: false,
                     isMax: false
                 });
@@ -154,7 +172,7 @@ const SendContent: FC<{
 
             return true;
         },
-        [sdk, filter, asset]
+        [sdk, filter, initAmountState?.token]
     );
 
     const onScan = async (signature: string) => {
@@ -199,14 +217,19 @@ const SendContent: FC<{
                     <div ref={nodeRef}>
                         {view === 'recipient' && (
                             <RecipientView
-                                title={t('transaction_recipient')}
                                 data={recipient}
-                                onClose={onClose}
                                 setRecipient={onRecipient}
                                 onScan={onScan}
                                 keyboard="decimal"
                                 isExternalLoading={isAccountLoading}
                                 acceptBlockchains={chain ? [chain] : undefined}
+                                MainButton={MainButton}
+                                HeaderBlock={() => (
+                                    <RecipientHeaderBlock
+                                        title={t('transaction_recipient')}
+                                        onClose={onClose}
+                                    />
+                                )}
                             />
                         )}
                         {view === 'amount' && (
@@ -216,6 +239,8 @@ const SendContent: FC<{
                                 onBack={backToRecipient}
                                 recipient={recipient!}
                                 onConfirm={onConfirmAmount}
+                                MainButton={AmountMainButton}
+                                HeaderBlock={AmountHeaderBlock}
                             />
                         )}
                         {view === 'confirm' && (
@@ -224,11 +249,18 @@ const SendContent: FC<{
                                 onBack={backToAmount}
                                 recipient={recipient!}
                                 assetAmount={AssetAmount.fromRelativeAmount({
-                                    asset: amountViewState!.asset!,
-                                    amount: amountViewState!.amount!
+                                    asset: amountViewState!.token!,
+                                    amount: amountViewState!.coinValue!
                                 })}
                                 isMax={amountViewState!.isMax!}
-                            />
+                            >
+                                <ConfirmViewTitleSlot>
+                                    <ConfirmViewTitle />
+                                </ConfirmViewTitleSlot>
+                                <ConfirmViewButtonsSlot>
+                                    <ConfirmViewButtons MainButton={ConfirmMainButton} />
+                                </ConfirmViewButtonsSlot>
+                            </ConfirmTransferView>
                         )}
                     </div>
                 </CSSTransition>
@@ -237,29 +269,64 @@ const SendContent: FC<{
     );
 };
 
-export const SendAction: FC<{ asset?: string; chain?: BLOCKCHAIN_NAME }> = ({ asset, chain }) => {
+const SendActionNotification = () => {
     const [open, setOpen] = useState(false);
+    const [chain, setChain] = useState<BLOCKCHAIN_NAME | undefined>(undefined);
+    const [tonTransfer, setTonTransfer] = useState<InitTransferData | undefined>(undefined);
     const { data: jettons } = useWalletJettonList();
+
+    const { mutateAsync: getAccountAsync, reset } = useGetToAccount();
+    const sdk = useAppSdk();
+
+    useEffect(() => {
+        const handler = (options: {
+            method: 'transfer';
+            id?: number | undefined;
+            params: TransferInitParams;
+        }) => {
+            reset();
+
+            const { transfer, asset } = options.params;
+            setChain(options.params.chain);
+            if (transfer) {
+                getAccountAsync({ address: transfer.address }).then(account => {
+                    setTonTransfer(getInitData(transfer, account, jettons));
+                    setOpen(true);
+                });
+            } else {
+                setTonTransfer(getJetton(asset, jettons));
+                setOpen(true);
+            }
+        };
+
+        sdk.uiEvents.on('transfer', handler);
+        return () => {
+            sdk.uiEvents.off('transfer', handler);
+        };
+    }, [jettons]);
+
+    const onClose = useCallback(() => {
+        setTonTransfer(undefined);
+        setOpen(false);
+    }, []);
 
     const Content = useCallback(() => {
         if (!open) return undefined;
-        let token;
-        try {
-            if (asset) {
-                token = jettonToTonAsset(asset, jettons || { balances: [] });
-            }
-        } catch {
-            //
-        }
-        return <SendContent onClose={() => setOpen(false)} asset={token} chain={chain} />;
-    }, [open, asset, jettons, chain]);
+        return (
+            <SendContent
+                onClose={onClose}
+                chain={chain}
+                initAmountState={tonTransfer?.initAmountState}
+                initRecipient={tonTransfer?.initRecipient}
+            />
+        );
+    }, [open, tonTransfer, chain]);
 
     return (
-        <>
-            <Action icon={<SendIcon />} title={'wallet_send'} action={() => setOpen(true)} />
-            <Notification isOpen={open} handleClose={() => setOpen(false)} hideButton backShadow>
-                {Content}
-            </Notification>
-        </>
+        <Notification isOpen={open} handleClose={onClose} hideButton backShadow>
+            {Content}
+        </Notification>
     );
 };
+
+export default SendActionNotification;
