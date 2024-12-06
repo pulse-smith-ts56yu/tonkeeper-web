@@ -4,7 +4,7 @@
 <dict>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)com.tonkeeper.pro.app</string>
+		<string>$(AppIdentifierPrefix)com.tonapps.tonkeeperpro</string>
 	</array>
 </dict>
 </plist>
